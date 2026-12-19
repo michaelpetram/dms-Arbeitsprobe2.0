@@ -1,0 +1,26 @@
+﻿@page "/FileAndVersionList"
+@using Components.Pages.FilePages
+@using Components.Pages.VersionPages
+@using Web.Components.Pages.FilePages
+@using Web.Components.Pages.VersionPages
+@attribute [StreamRendering]
+@rendermode InteractiveServer
+
+
+
+<div style="height:100%">
+    <FileList @ref="fileList" Height="height:50%"></FileList>
+    <VersionList @ref="versionList" Height="height:50%"></VersionList>
+</div>
+
+
+@code {
+    FileList fileList = new FileList();
+    VersionList versionList = new VersionList();
+
+
+
+    
+
+    
+}

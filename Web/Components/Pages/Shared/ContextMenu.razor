@@ -1,0 +1,118 @@
+﻿@using Contracts.Entities
+@using global::Components.Pages.Shared
+@rendermode InteractiveServer
+@inject NavigationManager NavigationManager;
+@inject IJSRuntime js
+ 
+
+<ul style="display: none;" id="customMenu" class="context-menu">
+
+    @if(contextMenuController is FileContextMenuController)
+    {
+        <FileContextMenuOptions></FileContextMenuOptions>
+    }
+    else if (contextMenuController is FolderContextMenuController)
+    {
+        <FolderContextMenuOptions></FolderContextMenuOptions>
+    }
+
+</ul>
+
+
+
+<Popup @bind-Visible="contextMenuController.showPopup" Title="Properties">
+    <ChildContent>
+        @if(contextMenuController is FileContextMenuController)
+        {
+            <p>File Properties</p>
+            <p>Name: </p>
+            <p>@file.Name</p>
+            <p>Comment: </p>
+            <p>@file.CurrentVersion.Comment</p>
+        }
+        else if (contextMenuController is FolderContextMenuController)
+        {
+            <p>Folder Properties</p>
+            <p>File Properties</p>
+            <p>Name: </p>
+            <p>@folder.Name</p>
+            <p>Description: </p>
+            <p>@folder.Description</p>
+        }
+        <p>Parent Folder:  </p>
+        <p>Path: @folder?.Path </p>
+
+        
+    </ChildContent>
+    <Footer>
+        <div class="container">
+
+            <button class="btn btn-primary" @onclick="() => SaveChanges()">Save</button>
+        </div>
+
+    </Footer>
+</Popup>
+
+
+       
+    
+
+   
+
+<style>
+    .context-menu {
+        position: absolute;
+        background-color: white;
+        border: 1px solid #ccc;
+        list-style: none;
+        padding: 5px 0;
+        margin: 0;
+        width: 150px;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        z-index: 1000;
+    }
+
+        .context-menu li {
+            padding: 8px 12px;
+            cursor: pointer;
+        }
+
+            .context-menu li:hover {
+                background-color: #0078d7;
+                color: white;
+            }
+</style>
+
+<script>
+    // JavaScript for ContextMenu component
+    var contextArea = document.getElementById('contextArea');
+    var customMenu = document.getElementById('customMenu');
+    // Hide menu initially
+    customMenu!.style.display = 'none';
+    // Show custom menu on right-click
+    contextArea!.addEventListener('contextmenu', function (e) {
+        e.preventDefault(); // prevent default browser menu
+        // Position menu at mouse location
+        customMenu!.style.top = e.pageY + 'px';
+        customMenu!.style.left = e.pageX + 'px';
+        customMenu!.style.display = 'block';
+    });
+    // Hide menu on click anywhere else
+    document.addEventListener('click', function () {
+        customMenu!.style.display = 'none';
+    });
+
+    
+</script>
+
+
+@code {
+    ContextMenuController contextMenuController = new ContextMenuController();
+    FileEntryDto? file;
+    FolderDto? folder;
+    private void SaveChanges()
+    {
+       
+    }   
+
+}

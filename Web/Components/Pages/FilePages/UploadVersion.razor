@@ -1,0 +1,87 @@
+﻿
+
+@rendermode InteractiveServer
+@using System
+@using System.Drawing;
+@using Contracts.Entities
+@using Microsoft.AspNetCore.Components.Authorization
+@using global::Rest_API_Client
+
+@inject ILogger<Upload> Logger
+
+@inject AuthenticationStateProvider authStateProvider
+@inject IJSRuntime js
+@inject FileApiClient Api
+@inject FolderApiClient FoS
+
+        
+<h3>Upload Version</h3>
+
+<input type="text" multiple="true" placeholder="Comment" @bind="comment" />
+
+<InputFile OnChange="@UploadToDatabase" multiple />
+
+@if (isLoading)
+{
+    <p>Loading...</p>
+}
+
+
+@code {
+
+    [Parameter] public Guid FileId { get; set; }
+    [Parameter] public EventCallback<int> FileIdChanged { get; set; }
+    private List<IBrowserFile> loadedFiles = new();
+    private long maxFileSize = 5000000;//5MB
+    private int maxAllowedFiles = 1;
+    private bool isLoading;
+    private string comment = ""; // Replace with your desired folder path
+
+
+    private async Task UploadToDatabase(InputFileChangeEventArgs e)
+    {
+        if (maxAllowedFiles < e.FileCount)
+        {
+            Logger.LogError("You can only upload 1 files at a time.");
+            return;
+        }
+
+        if (e.FileCount > 1)
+        {
+            loadedFiles = e.GetMultipleFiles(maxAllowedFiles).ToList();
+        }
+        else
+        {
+            loadedFiles.Add(e.File);
+        }
+
+        isLoading = true;
+
+        foreach (var file in loadedFiles)
+        {
+            try
+            {
+                var ms = new MemoryStream();
+                await file.OpenReadStream(maxFileSize).CopyToAsync(ms);
+
+                FolderDto folder = await FoS.GetRoot();
+
+                await Api.AddVersionAsync(FileId, ms.ToArray(), comment, "System");
+
+
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("File: {Filename} Error: {Error}",
+                e.File.Name, ex.Message, ex.InnerException);
+            }
+        }
+
+        
+
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    
+}

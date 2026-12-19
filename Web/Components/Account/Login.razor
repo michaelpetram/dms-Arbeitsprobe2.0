@@ -1,0 +1,80 @@
+@page "/login"
+@using Microsoft.AspNetCore.Identity
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+@rendermode InteractiveServer
+
+<PageTitle>Sign in</PageTitle>
+
+<h3>Sign in</h3>
+
+<p>Renderer: @RendererInfo.Name, interactive: @RendererInfo.IsInteractive</p>
+
+@if (message is not null)
+{
+    <div class="alert alert-danger">@message</div>
+}
+
+<div style="max-width: 360px">
+    <input class="form-control mb-2" type="email" placeholder="Email" @bind="email" />
+    <input class="form-control mb-2" type="password" placeholder="Password" @bind="password" />
+
+    <button class="btn btn-primary" disabled="@busy" @onclick="SignInAsync">Sign in</button>
+    <button class="btn btn-outline-secondary" disabled="@busy" @onclick="RegisterAsync">Create account</button>
+</div>
+
+@code {
+    private string email = "";
+    private string password = "";
+    private string? message;
+    private bool busy;
+
+    private async Task SignInAsync()
+    {
+        await RunAsync(async () =>
+        {
+            if (await Session.LoginAsync(email, password) == SignInResult.Success)
+                Nav.NavigateTo("/FileAndVersionList");
+            else
+                message = "Sign-in failed. Check your email and password.";
+        });
+    }
+
+    private async Task RegisterAsync()
+    {
+        await RunAsync(async () =>
+        {
+            string? error = await Session.RegisterAsync(email, password);
+
+            if (error is not null)
+            {
+                message = $"Could not create the account: {error}";
+                return;
+            }
+
+            // Registered: sign in right away.
+            if (await Session.LoginAsync(email, password) == SignInResult.Success)
+                Nav.NavigateTo("/FileAndVersionList");
+        });
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        busy = true;
+        message = null;
+
+        try
+        {
+            await action();
+        }
+        catch (HttpRequestException ex)
+        {
+            message = $"The API is not reachable: {ex.Message}";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

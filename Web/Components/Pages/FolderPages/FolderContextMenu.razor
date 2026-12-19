@@ -1,0 +1,158 @@
+﻿@using Contracts.Entities
+@using Web.Components.Pages.Shared
+@rendermode InteractiveServer
+@inject NavigationManager NavigationManager;
+@inject IJSRuntime js
+ 
+
+<ul style="display: none;" id="customMenu" class="context-menu">
+
+    <li @onclick="() => Open()">Open</li>
+       
+    <li @onclick="() => showPopup = true">Properties</li>
+    <li @onclick="() => Delete()">Delete</li>
+
+</ul>
+
+
+
+<Popup @bind-Visible="showPopup" Title="Properties">
+    <ChildContent>
+        <p>Name: </p>
+        <InputText @bind-Value="folder.Name" />
+
+        <p>Description: </p>
+        <InputText @bind-Value="folder.Description" />
+
+    </ChildContent>
+    <Footer>
+        <div class="container">
+
+            <button class="btn btn-primary" @onclick="() => SaveChanges()">Save</button>
+        </div>
+
+    </Footer>
+</Popup>
+
+
+       
+    
+
+   
+
+<style>
+    .context-menu {
+        position: absolute;
+        background-color: white;
+        border: 1px solid #ccc;
+        list-style: none;
+        padding: 5px 0;
+        margin: 0;
+        width: 150px;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        z-index: 1000;
+    }
+
+        .context-menu li {
+            padding: 8px 12px;
+            cursor: pointer;
+        }
+
+            .context-menu li:hover {
+                background-color: #0078d7;
+                color: white;
+            }
+</style>
+
+<script>
+    // JavaScript for ContextMenu component
+    var contextArea = document.getElementById('contextArea');
+    var customMenu = document.getElementById('customMenu');
+    // Hide menu initially
+    customMenu!.style.display = 'none';
+    // Show custom menu on right-click
+    contextArea!.addEventListener('contextmenu', function (e) {
+        e.preventDefault(); // prevent default browser menu
+        // Position menu at mouse location
+        customMenu!.style.top = e.pageY + 'px';
+        customMenu!.style.left = e.pageX + 'px';
+        customMenu!.style.display = 'block';
+    });
+    // Hide menu on click anywhere else
+    document.addEventListener('click', function () {
+        customMenu!.style.display = 'none';
+    });
+
+    
+</script>
+
+
+@code {
+    public bool showPopup = false;
+    public bool showPreview = false;
+    public FolderDto? folder = null;
+
+
+
+    void Open()
+    {
+        // Implement the logic to open the selected file
+        Console.WriteLine("Open action triggered");
+        OpenFolder();
+    }
+    void EditAttributes()
+    {
+        // Implement the logic to edit the selected file
+        Console.WriteLine("Edit Attributes action triggered");
+    }
+
+  
+    void Delete()
+    {
+        // Implement the logic to delete the selected file
+        Console.WriteLine("Delete action triggered");
+        DeleteFolder();
+    }
+
+
+   
+    
+
+
+
+
+
+    [Parameter]
+    public EventCallback<MouseEventArgs> OnClickCallback { get; set; }
+
+    public delegate void MyEventHandler();
+    public event MyEventHandler OnChange;
+    public event MyEventHandler OnEdit;
+    public event MyEventHandler OnDelete;
+    public event MyEventHandler OnOpen;
+
+    private void ShowPreview() => OnChange?.Invoke();
+
+    private void SaveChanges()
+    {
+        OnEdit?.Invoke();
+        showPopup = false;
+    }
+
+    private void OpenFolder()
+    {
+        if (folder != null)
+        {
+            OnOpen?.Invoke();
+            showPopup = false;
+        }
+    }
+
+
+    private void DeleteFolder()
+    {
+        OnDelete?.Invoke();
+        showPopup = false;
+    }
+
+}

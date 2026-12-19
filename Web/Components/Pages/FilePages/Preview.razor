@@ -1,0 +1,61 @@
+﻿@page "/Preview"
+@inject NavigationManager NavigationManager;
+@rendermode InteractiveServer
+@using System
+@using Contracts.Entities
+@inject IJSRuntime js
+@* <button @onclick="() => GetFiles(10)">Load Files</button> *@
+
+
+<iframe @ref="frame" width="100%" height="800"></iframe>
+
+<script>
+    window.showPdf = (iframe, bytes) => {
+        const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+        iframe.src = URL.createObjectURL(blob);
+    };
+
+</script>
+    
+
+@code {
+
+    
+    [Parameter] public byte[] PdfBytes { get; set; }
+    ElementReference frame;
+
+    // // protected override async Task OnAfterRenderAsync(bool firstRender)
+    // // {
+    // //     if (firstRender)
+    // //         await js.InvokeVoidAsync("showPdf", frame, PdfBytes);
+    // // }
+
+    // byte[] fileContent;
+    // List<File> files = new List<File>();
+    // private async void GetFiles(int folderId)
+    // {
+    //     files = await new FileContext().GetAllFilesWithFolderId(folderId);
+    //     await js.InvokeVoidAsync("showPdf", frame, files.First().Data.Data);
+    //     fileContent = files.First().Data.Data;
+    //     StateHasChanged();
+    // }
+
+    public async void ShowPdf(FileEntryDto file)
+    {
+        try
+        {
+            if (file != null)
+            {
+                await js.InvokeVoidAsync("showPdf", frame, file.CurrentVersion.Content);
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error showing PDF: {ex.Message}");
+        }
+       
+    }
+   
+}
+

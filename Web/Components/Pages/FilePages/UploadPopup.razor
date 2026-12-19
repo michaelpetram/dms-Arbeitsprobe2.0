@@ -1,0 +1,40 @@
+﻿@using Components.Pages.Shared
+
+<Popup Visible="Visible" VisibleChanged="VisibleChanged" FileIdChanged="FileIdChanged"  Title="Properties">
+    <ChildContent>
+       <UploadVersion FileId="@FileId"/>
+    </ChildContent>
+    <Footer>
+        <div class="container">
+
+           @*  <button class="btn btn-primary" @onclick="SaveChanges">Save</button> *@
+        </div>
+
+    </Footer>
+</Popup>
+
+@code {
+     [Parameter] public bool Visible { get; set; }
+     [Parameter] public Guid FileId { get; set; }
+     [Parameter] public EventCallback<Guid> FileIdChanged { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public bool CloseOnBackdropClick { get; set; } = true;
+    
+    // private void SaveChanges()
+    // {
+        
+    // }
+
+    private async Task CancelAsync() => await CloseAsync();
+
+    private async Task CloseAsync()
+    {
+        Visible = false;
+        await VisibleChanged.InvokeAsync(false);
+    }
+
+    private async Task OnBackdropClick()
+    {
+        if (CloseOnBackdropClick) await CloseAsync();
+    }
+}

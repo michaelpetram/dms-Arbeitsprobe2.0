@@ -1,0 +1,104 @@
+﻿@using Contracts.Entities
+@rendermode InteractiveServer
+@inject NavigationManager NavigationManager;
+@inject IJSRuntime js
+
+ 
+<ul style="display: none;" id="customVersionMenu" class="context-menu">
+
+    <li @onclick="() => Open()">Open</li>
+    <li @onclick="() => Download()">Download</li>
+    <li @onclick="()=>ShowPreview()">Preview</li>
+</ul>
+
+<style>
+    .context-menu {
+        position: absolute;
+        background-color: white;
+        border: 1px solid #ccc;
+        list-style: none;
+        padding: 5px 0;
+        margin: 0;
+        width: 150px;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        z-index: 1000;
+    }
+
+        .context-menu li {
+            padding: 8px 12px;
+            cursor: pointer;
+        }
+
+            .context-menu li:hover {
+                background-color: #0078d7;
+                color: white;
+            }
+</style>
+
+<script>
+    // JavaScript for ContextMenu component
+    var contextAreaVersion = document.getElementById('contextAreaVersion');
+    var customVersionMenu = document.getElementById('customVersionMenu');
+    // Hide menu initially
+    customVersionMenu!.style.display = 'none';
+    // Show custom menu on right-click
+    contextAreaVersion!.addEventListener('contextmenu', function (e) {
+        e.preventDefault(); // prevent default browser menu
+        // Position menu at mouse location
+        customVersionMenu!.style.top = e.pageY + 'px';
+        customVersionMenu!.style.left = e.pageX + 'px';
+        customVersionMenu!.style.display = 'block';
+    });
+    // Hide menu on click anywhere else
+    document.addEventListener('click', function () {
+        customVersionMenu!.style.display = 'none';
+    });
+
+    
+</script>
+
+
+@code {
+    [Parameter] public EventCallback<MouseEventArgs> OnClickCallback { get; set; }
+    [Parameter] public FileEntryDto File { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+    public delegate void MyEventHandler();
+    public event MyEventHandler OnShowPreview;
+    public event MyEventHandler OnEdit;
+    public event MyEventHandler OnVersionUpload;
+    public bool showPopup = false;
+    public bool showPreview = false;
+    public FileVersionDto FileVersion;
+
+    private void ShowPreview() => OnShowPreview?.Invoke();
+
+    
+    void Open()
+    {
+        // Implement the logic to open the selected file
+        Console.WriteLine("Open action triggered");
+        OpenDocument();
+    }
+
+    void Download()
+    {
+        // Implement the logic to download the selected file
+        Console.WriteLine("Download action triggered");
+        DownloadFileFromStream();
+    }
+
+
+    private async Task DownloadFileFromStream()
+    {
+        System.IO.File.WriteAllBytes($"C:\\myoffice\\Downloads\\FileVersion:{FileVersion.Id}.FileName{File.Name}", FileVersion.Content);
+    }
+
+    private async Task OpenDocument()
+    {
+        DownloadFileFromStream();
+        var url = $"myoffice://open?file=C:\\myoffice\\Downloads\\FileVersion:{FileVersion.Id}.FileName{File.Name}";
+        NavigationManager.NavigateTo(url, forceLoad: true);
+        StateHasChanged();
+    }
+
+}

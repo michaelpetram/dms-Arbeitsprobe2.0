@@ -1,0 +1,136 @@
+﻿@page "/VersionList"
+@attribute [StreamRendering]
+@rendermode InteractiveServer
+@using Helper
+@using Web.Components.Pages.FilePages
+@using global::Rest_API_Client
+@using Contracts.Entities
+@inject IJSRuntime js
+@inject FileApiClient FiS
+@inject GlobalEventHandler Event
+
+<AuthorizeView>
+<div style="@Style">
+    <table id="contextAreaVersion" class="documents">
+        <thead>
+            <tr>
+                <th scope="col">Icon</th>
+                <th scope="col">Id</th>
+                <th scope="col">Comment</th>
+                <th scope="col">ContentType</th>
+                <th scope="col">CreatedAt</th>
+                <th scope="col">CreatedBy</th>
+                <th scope="col">FileentryId</th>
+                <th scope="col">VersionNumber</th>
+            </tr>
+        </thead>
+        @foreach (var file in versionList)
+        {
+            <tr @onmouseover="@(() => SelectVersion(file))">
+                <FileIcon />
+                <td>@file.Id</td>
+                <td>@file.Comment</td>
+                <td>@file.ContentType</td>
+                <td>@file.CreatedAt</td>
+                <td>@file.CreatedBy</td>
+                <td>@file.FileEntryId</td>
+                <td>@file.VersionNumber</td>
+            </tr>
+        }
+    </table>
+
+
+    <VersionContexMenu @ref="versionContextMenu" />
+    <PdfPreview @ref="previewPopup" @bind-Visible="@showPreview" Title="PDF Preview" />
+</div>
+</AuthorizeView>
+@code {
+    [Parameter] public FileEntryDto File { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public FileEntryDto FileVersion { get; set; }
+    [Parameter] public EventCallback OnChangedVersion { get; set; }
+    [Parameter] public string? Height { get; set; }   // "300px", "50vh", "100%"
+    private string Style => string.IsNullOrWhiteSpace(Height) ? "" : $"height:{Height};";
+    private VersionContexMenu versionContextMenu = new VersionContexMenu();
+
+    private PdfPreview previewPopup;
+    private Guid fileId = new Guid();
+    bool showFolderPopup = false;
+    bool showPreview = false;
+    bool showUploadPopup = false;
+
+    private string folderPath = "Root\\"; // Replace with your desired folder path
+    private string folderPathPopup = "Root\\"; // Replace with your desired folder path
+    List<FileEntryDto> versionList = new List<FileEntryDto>();
+    private string searchInput = "";
+
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+
+        Event.OnShowVersionList += () =>
+        {
+            LoadData(Event.Guid);
+        };
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            versionContextMenu.OnShowPreview += () =>
+               {
+                   Console.WriteLine("Data changed in ContextMenu.");
+                   showPreview = true; // Set the flag to show the preview
+                   previewPopup.ShowVersionPdf(); // Call the ShowPdf method of PreviewPopup
+                   StateHasChanged(); // Refresh the UI if needed
+               };
+
+            versionContextMenu.OnEdit += () =>
+            {
+                Console.WriteLine("Data changed in ContextMenu.");
+
+                FiS.UpdateFile(File); // Update the file in the database
+                StateHasChanged(); // Refresh the UI if needed
+            };
+
+
+            versionContextMenu.OnVersionUpload += () =>
+           {
+
+               showUploadPopup = true;
+               StateHasChanged();
+           };
+
+
+        }
+    }
+
+
+    private void SelectVersion(FileVersionDto version)
+    {
+        versionContextMenu.FileVersion = version;
+        previewPopup.FileVersion = version;
+       
+    }
+
+    private void SelectVersion(FileEntryDto version)
+    {
+       
+    }
+
+
+    public async Task LoadData(Guid fileEntryId)
+    {
+        versionList = await FiS.ListVersionsAsync(fileEntryId);
+        StateHasChanged();
+    }
+
+
+    
+
+
+    
+}
+

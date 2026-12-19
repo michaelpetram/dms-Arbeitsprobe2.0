@@ -1,0 +1,284 @@
+@page "/admin/roles"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Admin")]
+
+@using System.ComponentModel.DataAnnotations
+@using Contracts.Entities
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+
+
+@inject RoleManager<IdentityRole> RoleManager
+@inject UserManager<ApplicationUser> UserManager
+
+<PageTitle>Manage roles</PageTitle>
+
+<div class="user-admin">
+    <header class="page-head">
+        <div>
+            <h1>Roles</h1>
+            <p class="muted">@rows.Count @(rows.Count == 1 ? "role" : "roles")</p>
+        </div>
+        <div class="head-actions">
+            <a class="btn" href="/admin/users">Manage users</a>
+            <button class="btn primary" @onclick="StartCreate">Add role</button>
+        </div>
+    </header>
+
+    @if (message is not null)
+    {
+        <div class="notice @(messageIsError ? "error" : "ok")" role="status">
+            <span>@message</span>
+            <button class="link" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
+        </div>
+    }
+
+    @if (loading)
+    {
+        <p class="muted">Loading roles…</p>
+    }
+    else if (rows.Count == 0)
+    {
+        <p class="empty">No roles yet. Add the first one.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Role</th>
+                        <th>Users</th>
+                        <th class="actions-col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows)
+                    {
+                        var isProtected = IsProtected(row.Role);
+                        <tr>
+                            <td>
+                                @row.Role.Name
+                                @if (isProtected) { <span class="tag">Built in</span> }
+                            </td>
+                            <td>@row.UserCount</td>
+                            <td class="actions">
+                                <button class="btn small" disabled="@isProtected"
+                                        title="@(isProtected ? "Built-in roles can’t be renamed." : null)"
+                                        @onclick="() => StartRename(row.Role)">Rename</button>
+                                <button class="btn small danger"
+                                        disabled="@(isProtected || row.UserCount > 0)"
+                                        title="@DeleteHint(row)"
+                                        @onclick="() => deleting = row.Role">Delete</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@* ---------- Create / rename dialog ---------- *@
+@if (form is not null)
+{
+    <div class="overlay" @onclick="CloseForm">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="role-title" @onclick:stopPropagation="true">
+            <h2 id="role-title">@(isNew ? "Add role" : "Rename role")</h2>
+
+            <EditForm Model="form" OnValidSubmit="SaveAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <label>
+                    Role name
+                    <InputText @bind-Value="form.Name" autocomplete="off" />
+                </label>
+
+                @if (!isNew)
+                {
+                    <p class="muted">Users keep this role after a rename, but they must sign out and back in before the new name applies to their session.</p>
+                }
+
+                @if (formError is not null) { <p class="form-error">@formError</p> }
+
+                <div class="dialog-actions">
+                    <button type="button" class="btn" @onclick="CloseForm">Cancel</button>
+                    <button type="submit" class="btn primary" disabled="@busy">@(isNew ? "Create role" : "Save name")</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@* ---------- Delete confirmation ---------- *@
+@if (deleting is not null)
+{
+    <div class="overlay" @onclick="() => deleting = null">
+        <div class="dialog" role="alertdialog" aria-modal="true" @onclick:stopPropagation="true">
+            <h2>Delete this role?</h2>
+            <p>The “@deleting.Name” role will be removed. This can’t be undone.</p>
+            <div class="dialog-actions">
+                <button class="btn" @onclick="() => deleting = null">Keep role</button>
+                <button class="btn danger" disabled="@busy" @onclick="DeleteAsync">Delete role</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    // Roles the app depends on. They can’t be renamed or deleted from this page.
+    private static readonly HashSet<string> ProtectedRoles = new(StringComparer.OrdinalIgnoreCase) { "Admin" };
+
+    private sealed record RoleRow(IdentityRole Role, int UserCount);
+
+    private sealed class RoleForm
+    {
+        public string? Id { get; set; }
+
+        [Required(ErrorMessage = "Enter a role name.")]
+        [StringLength(64, ErrorMessage = "Use 64 characters or fewer.")]
+        public string Name { get; set; } = "";
+    }
+
+    private List<RoleRow> rows = new();
+    private bool loading = true;
+    private bool busy;
+
+    private string? message;
+    private bool messageIsError;
+    private string? formError;
+
+    private RoleForm? form;
+    private bool isNew;
+    private IdentityRole? deleting;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private static bool IsProtected(IdentityRole role) =>
+        role.Name is not null && ProtectedRoles.Contains(role.Name);
+
+    private static string? DeleteHint(RoleRow row) =>
+        IsProtected(row.Role) ? "Built-in roles can’t be deleted."
+        : row.UserCount > 0 ? "Remove this role from its users before deleting it."
+        : null;
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var roles = await RoleManager.Roles.OrderBy(r => r.Name).ToListAsync();
+
+        // Sequential on purpose: Blazor Server shares one scoped DbContext per circuit.
+        var list = new List<RoleRow>();
+        foreach (var role in roles)
+        {
+            var members = await UserManager.GetUsersInRoleAsync(role.Name!);
+            list.Add(new RoleRow(role, members.Count));
+        }
+
+        rows = list;
+        loading = false;
+    }
+
+    private void Notify(string text, bool error = false)
+    {
+        message = text;
+        messageIsError = error;
+    }
+
+    private static string Describe(IdentityResult result) =>
+        string.Join(" ", result.Errors.Select(e => e.Description));
+
+    private void StartCreate()
+    {
+        isNew = true;
+        formError = null;
+        form = new RoleForm();
+    }
+
+    private void StartRename(IdentityRole role)
+    {
+        isNew = false;
+        formError = null;
+        form = new RoleForm { Id = role.Id, Name = role.Name ?? "" };
+    }
+
+    private void CloseForm() => form = null;
+
+    private async Task SaveAsync()
+    {
+        if (form is null) return;
+        busy = true;
+        formError = null;
+
+        try
+        {
+            var name = form.Name.Trim();
+
+            if (isNew)
+            {
+                var result = await RoleManager.CreateAsync(new IdentityRole(name));
+                if (!result.Succeeded) { formError = Describe(result); return; }
+                Notify($"Created the “{name}” role.");
+            }
+            else
+            {
+                var role = await RoleManager.FindByIdAsync(form.Id!);
+                if (role is null) { formError = "This role no longer exists."; return; }
+                if (IsProtected(role)) { formError = "Built-in roles can’t be renamed."; return; }
+                if (ProtectedRoles.Contains(name)) { formError = "That name is reserved."; return; }
+
+                var oldName = role.Name;
+                var set = await RoleManager.SetRoleNameAsync(role, name);
+                if (!set.Succeeded) { formError = Describe(set); return; }
+                var update = await RoleManager.UpdateAsync(role);
+                if (!update.Succeeded) { formError = Describe(update); return; }
+
+                Notify($"Renamed “{oldName}” to “{name}”.");
+            }
+
+            form = null;
+            await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (deleting is null) return;
+        busy = true;
+
+        try
+        {
+            var role = deleting;
+            deleting = null;
+
+            // Re-check on the server: the table may be stale.
+            if (IsProtected(role))
+            {
+                Notify("Built-in roles can’t be deleted.", true);
+                return;
+            }
+
+            var members = await UserManager.GetUsersInRoleAsync(role.Name!);
+            if (members.Count > 0)
+            {
+                Notify($"“{role.Name}” still has {members.Count} user(s). Remove the role from them first.", true);
+                await LoadAsync();
+                return;
+            }
+
+            var result = await RoleManager.DeleteAsync(role);
+            Notify(result.Succeeded ? $"Deleted the “{role.Name}” role." : Describe(result), !result.Succeeded);
+            await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

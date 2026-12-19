@@ -1,0 +1,115 @@
+﻿@using Contracts.Entities
+@using global::Rest_API_Client
+@rendermode InteractiveServer
+@inject IJSRuntime js
+@inject FileApiClient FiS
+
+
+<div style="visibility: @(Visible ? "visible" : "hidden")" class="modal-backdrop-custom" @onclick="() => OnBackdropClick()">
+    <div class="modal-dialog-custom" role="dialog" aria-modal="true"
+         aria-labelledby="modal-title" @onclick:stopPropagation="true">
+
+        <div class="modal-header-custom">
+            <h5 id="modal-title">@Title</h5>
+            <button type="button" class="modal-close" aria-label="Close"
+                    @onclick="() => CloseAsync()">
+                &times;
+            </button>
+        </div>
+
+        <div class="modal-body-custom">
+            <iframe @ref="frame" width="100%" height="800"></iframe>
+        </div>
+
+        @if (Footer is not null)
+        {
+            <div class="modal-footer-custom">
+                @Footer
+            </div>
+        }
+    </div>
+</div>
+
+    
+    
+
+<script>
+
+    interface Window {
+        showPdf: (iframe: HTMLIFrameElement, bytes: Uint8Array) => void;
+    }
+
+    window.showPdf = (iframe, bytes) => {
+        const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+        iframe.src = URL.createObjectURL(blob);
+    };
+
+</script>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public bool CloseOnBackdropClick { get; set; } = true;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    public FileEntryDto FileEntry;
+    public FileVersionDto FileVersion;
+    private async Task CloseAsync()
+    {
+        Visible = false;
+        await VisibleChanged.InvokeAsync(false);
+    }
+
+    private async Task OnBackdropClick()
+    {
+        if (CloseOnBackdropClick) await CloseAsync();
+    }
+
+
+
+    [Parameter] public byte[] PdfBytes { get; set; }
+    ElementReference frame;
+
+
+
+    public async void ShowPdf()
+    {
+        try
+        {
+            if (FileEntry != null)
+            {
+                FileVersionDto fileVersionWithContent = await FiS.GetVersionAsync1(FileEntry.Id, FileEntry.CurrentVersionId);
+                if (fileVersionWithContent != null)
+                await js.InvokeVoidAsync("showPdf", frame, fileVersionWithContent.Content);
+
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error showing PDF: {ex.Message}");
+        }
+
+
+    }
+
+    public async void ShowVersionPdf()
+    {
+        try
+        {
+            if (FileVersion != null)
+            {
+                FileVersionDto fileVersionWithContent = await FiS.GetVersionAsync(FileVersion.FileEntryId, FileVersion.VersionNumber);
+                if (fileVersionWithContent != null)
+                    await js.InvokeVoidAsync("showPdf", frame, fileVersionWithContent.Content);
+
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error showing PDF: {ex.Message}");
+        }
+
+   
+    }
+}

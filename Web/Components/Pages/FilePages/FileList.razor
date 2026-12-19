@@ -1,0 +1,383 @@
+﻿
+@attribute [StreamRendering]
+@rendermode InteractiveServer
+@using Contracts.Entities
+@using Helper
+@using Microsoft.AspNetCore.Components.Forms
+@using Rest_API_Client
+@using Web.Components.Pages.FolderPages
+@using Web.Components.Pages.Shared
+@using global::Components.Pages.File.Model
+@using global::Rest_API_Client
+
+@inject IJSRuntime js
+
+@inject FolderApiClient FoS
+@inject FileApiClient Api
+
+<div style="@Style">
+    <div class="container">
+
+        <button class="btn btn-primary" type="submit" @onclick="@(() => OpenFolderPopup())">Add Folder</button>
+        <button class="btn btn-primary" type="submit" @onclick="@(() => GetFolder(folderPath))">Load Folder</button>
+        <button class="btn btn-primary" type="submit" @onclick="@(() => GetFiles())">Load</button> <!-- Replace 1 with the actual folder ID -->
+        <button class="btn btn-primary" type="submit" @onclick="@(() => Search())">Search</button> <!-- Replace 1 with the actual folder ID -->
+
+        <div style="orientation: vertical;" class="container">
+            <InputText @bind-Value="searchInput" width="100%" type="text" placeholder="Search..." />
+
+
+            <InputSelect @bind-Value=searchFilter>
+                <option value="@SearchFilter.SearchFolderAndFiles">Folder and Files</option>
+                <option value="@SearchFilter.SearchFolder">Folder</option>
+                <option value="@SearchFilter.ResetSearch">Reset</option>
+            </InputSelect>
+
+            <InputRadioGroup @bind-Value="searchFilterType">
+                <InputRadio Value="@SearchFilterType.Name" /> Name
+                <InputRadio Value="@SearchFilterType.Date" /> Date
+                <InputRadio Value="@SearchFilterType.Contains" /> Contains
+            </InputRadioGroup>
+            <input width="100%" type="text" placeholder=@folderPath />
+
+        </div>
+
+   
+
+    </div>
+
+    <table id="contextArea" class="documents">
+        <thead>
+            <tr>
+                <th scope="col">Icon</th>
+                <th scope="col">Id</th>
+                <th scope="col">Name</th>
+                <th scope="col">Author</th>
+                <th scope="col">Description</th>
+
+            </tr>
+        </thead>
+
+   
+        @foreach (var file in fileFolderModelList)
+        {
+            <tr @onmouseover="@(() => Select(file))">
+
+            
+                @if (file.File == null)
+                {
+                    <FolderIcon />
+                }
+                else
+                {
+                    <FileIcon />
+                }
+
+                   
+                <td>@file.Id</td>
+                <td>@file.Name</td>
+                <td>@file.Author</td>
+                <td>@file.Description</td>
+
+            </tr>
+        }
+
+    </table>
+
+   
+    <Popup @bind-Visible="@showFolderPopup" Title="Add Folder">
+        <div class="form-group">
+
+            <p role="status">Parent Folder: @currentFolder.Name</p>
+
+        
+        </div>
+
+        <div class="form-group">
+            <label for="Name">Folder Name:</label>
+
+            <input type="text" class="form-control" id="Name" @bind="@newFolder.Name" />
+
+        </div>
+        <div class="form-group">
+            <label for="Description">Description:</label>
+            <input type="text" class="form-control" id="Description" @bind="@newFolder.Description">
+        </div>
+
+        <div class="form-group">
+            <label for="Author">Author:</label>
+            <input type="text" class="form-control" id="Author" @bind="@newFolder.Author">
+        </div>
+        <button class="btn btn-primary" type="submit" @onclick="@(() => NewFolder())">Add Folder</button>
+
+    </Popup>
+
+    @if (isFile)
+    {
+        <FileContextMenu @ref="fileContextMenu" />
+    }
+    else
+    {
+        <FolderContextMenu @ref="folderContextMenu" />
+    }
+
+
+
+    <PdfPreview @ref="previewPopup" @bind-Visible="@showPreview" Title="PDF Preview" />
+    <UploadPopup @bind-Visible="@showUploadPopup" @bind-FileId="@fileId" />
+
+</div>
+
+@code {
+    [Parameter] public string? Height { get; set; }   // "300px", "50vh", "100%"
+    private string Style => string.IsNullOrWhiteSpace(Height) ? "" : $"height:{Height};";
+    private bool isFile = true;
+    private SearchFilterType searchFilterType = SearchFilterType.Name;
+    private SearchFilter searchFilter = SearchFilter.SearchFolderAndFiles;
+    private FileContextMenu fileContextMenu = new FileContextMenu();
+    private FolderContextMenu folderContextMenu = new FolderContextMenu();
+    private PdfPreview previewPopup;
+    private string folderNamePopup = "";
+    private Guid fileId = new Guid();
+    bool showFolderPopup = false;
+    bool showPreview = false;
+    bool showUploadPopup = false;
+    List<FolderDto> folders = new List<FolderDto>();
+    FolderDto? folder = null;
+    FolderDto? currentFolder = new FolderDto();
+    FolderDto newFolder = new FolderDto();
+    private string folderPath = "Root\\"; // Replace with your desired folder path
+    private string folderPathPopup = "Root\\"; // Replace with your desired folder path
+    List<FileFolderModel> fileFolderModelList = new List<FileFolderModel>();
+    private string searchInput = "";
+
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            folderContextMenu.OnChange += () =>
+        {
+            Console.WriteLine("Data changed in ContextMenu.");
+            StateHasChanged(); // Refresh the UI if needed
+        };
+            folderContextMenu.OnEdit += () =>
+            {
+                Console.WriteLine("Data changed in ContextMenu.");
+                FoS.UpdateFolder(folderContextMenu.folder); // Update the folder in the database
+                StateHasChanged(); // Refresh the UI if needed
+            };
+            folderContextMenu.OnDelete += () =>
+            {
+                Console.WriteLine("Data changed in ContextMenu.");
+                FoS.DeleteFolder(folderContextMenu.folder); // Delete the folder from the database
+                fileFolderModelList = fileFolderModelList.Where(f => f.Folder != folderContextMenu.folder).ToList(); // Remove the folder from the local list
+                StateHasChanged(); // Refresh the UI if needed
+            };
+
+            fileContextMenu.OnShowPreview += () =>
+            {
+                Console.WriteLine("Data changed in ContextMenu.");
+                showPreview = true; // Set the flag to show the preview
+                previewPopup.ShowPdf(); // Call the ShowPdf method of PreviewPopup
+                StateHasChanged(); // Refresh the UI if needed
+            };
+
+
+            fileContextMenu.OnEdit += () =>
+            {
+                Console.WriteLine("Data changed in ContextMenu.");
+                //todo: implement update file in database
+                //Api.UpdateFile(fileContextMenu.file); // Update the file in the database
+                StateHasChanged(); // Refresh the UI if needed
+            };
+
+            fileContextMenu.OnDelete += () =>
+            {
+                Console.WriteLine("Data changed in ContextMenu.");
+                //todo: implement delete file in database
+                //FiS.DeleteFile(fileContextMenu.file); // Delete the file from the database
+                fileFolderModelList = fileFolderModelList.Where(f => f.File != fileContextMenu.file).ToList(); // Remove the file from the local list
+                StateHasChanged(); // Refresh the UI if needed
+            };
+
+            fileContextMenu.OnVersionUpload += () =>
+           {
+
+               showUploadPopup = true;
+               StateHasChanged();
+           };
+        }
+
+    }
+
+
+    private async Task OpenFolderPopup()
+    {
+
+        if (currentFolder != null)
+        {
+            StateHasChanged();
+            showFolderPopup = true;
+        }
+
+
+    }
+
+
+    private void NewFolder()
+    {
+        newFolder.Path = currentFolder.Path + newFolder.Name + "\\";
+        
+        FoS.AddFolder(newFolder);
+        newFolder = new FolderDto(); // Reset the newFolder <object></object>
+        showFolderPopup = false;
+        StateHasChanged();
+    }
+
+    private void Select(FileFolderModel model)
+    {
+        if (model.File != null)
+        {
+            SelectFile(model.File);
+        }
+        else if (model.Folder != null)
+        {
+            SelectFolder(model.Folder);
+        }
+
+    }
+    private void SelectFolder(FolderDto folder)
+    {
+        isFile = false;
+        folderContextMenu.folder = folder; // Set the selected folder
+
+
+    }
+
+    private void SelectFile(FileEntryDto file)
+    {
+        isFile = true;
+
+        fileContextMenu.file = file;
+        fileId = file.Id;
+        previewPopup.FileEntry = file;
+    }
+
+
+
+
+
+    private async void GetFiles()
+    {
+        List<FileEntryDto> fileList = null;
+        List<FolderDto> folderList = null;
+
+        currentFolder = await FoS.GetRoot();
+        folderList = await FoS.GetFolders(currentFolder.Id);
+
+
+
+        //fileList = await FiS.GetAllFilesWithFolderId(currentFolder.Id);
+        //todo: change to api call
+        fileList = await Api.GetFilesAsync(1);
+
+        fileFolderModelList = FileFolderModel.GetFileFolderModels(folderList, fileList);
+
+        StateHasChanged();
+    }
+
+    private async void GetFolder(string folderPath)
+    {
+        folder = await FoS.GetFolder(folderPath);
+        // Update the current folder
+        StateHasChanged();
+    }
+
+    private void AddFolder()
+    {
+        var newFolder = new FolderDto
+        {
+            Name = "Root",
+            Path = "Root\\",
+            Description = "Default folder for uploaded files"
+
+        };
+        FoS.AddFolder(newFolder);
+        GetFolder(folderPath); // Refresh the folder list after adding a new folder
+    }
+
+    private async void SearchName()
+    {
+        List<FileEntryDto> fileList = null;
+        List<FolderDto> folderList = null;
+
+        currentFolder = await FoS.GetRoot();
+        folderList = await FoS.GetFolders(searchInput)?? new List<FolderDto>();
+
+
+        //todo: change to api call
+        //fileList = await FiS.GetFiles(searchInput);
+
+        fileFolderModelList = new List<FileFolderModel>();
+        fileFolderModelList = FileFolderModel.GetFileFolderModels(folderList, fileList);
+        StateHasChanged();
+
+
+
+    }
+
+    private async void SearchWithoutFilter()
+    {
+        List<FileEntryDto> fileList = null;
+        List<FolderDto> folderList = null;
+
+        currentFolder = await FoS.GetRoot();
+        folderList = await FoS.GetFolders(currentFolder.Id);
+
+
+        //todo : change to api call
+        //fileList = await FiS.GetAllFilesWithFolderId(currentFolder.Id);
+
+        fileFolderModelList = FileFolderModel.GetFileFolderModels(folderList, fileList);
+        StateHasChanged();
+    }
+
+    private async void SearchFolder()
+    {
+        List<FileEntryDto> fileList = null;
+        List<FolderDto> folderList = null;
+
+        currentFolder = await FoS.GetRoot();
+        folderList = await FoS.GetFolders(currentFolder.Id);
+
+
+
+        fileFolderModelList = FileFolderModel.GetFileFolderModels(folderList, new List<FileEntryDto>());
+        StateHasChanged();
+    }
+
+
+    private void Search()
+    {
+        if (searchInput.IsWhiteSpace() || searchInput.Length == 0)
+        {
+            SearchWithoutFilter();
+        }
+        else if (searchFilter is SearchFilter.SearchFolder)
+        {
+            SearchFolder();
+        }
+        else if (searchFilter is SearchFilter.SearchFolderAndFiles)
+        {
+            SearchName();
+        }
+        else
+        {
+            GetFiles();
+        }
+
+
+    }
+}
+

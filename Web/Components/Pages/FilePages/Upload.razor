@@ -1,0 +1,141 @@
+﻿@page "/Upload"
+@rendermode InteractiveServer
+@using System
+@using System.Drawing;
+@using Contracts.Entities
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Ocr
+@using Rest_API_Client
+@using global::Rest_API_Client
+
+@inject ILogger<Upload> Logger
+@inject AuthenticationStateProvider authStateProvider
+@inject IJSRuntime js
+
+@inject FolderApiClient FoS
+@inject OcrQueue ocr
+@inject DocumentOcrService documentOcr
+@inject FileApiClient Api
+@attribute [Authorize]
+<AuthorizeView>
+    <h3>Upload Files</h3>
+
+    <input type="text" placeholder="Folder Path" @bind="fileName" />
+
+    <InputFile OnChange="@UpdateInputFile" multiple />
+
+    <button @onclick="@(() => UploadToDatabase())" type="submit" disabled="@(fileName.Length == 0)">Upload</button>
+
+    @if (isLoading)
+    {
+        <p>Loading...</p>
+    }
+</AuthorizeView>
+
+@code {
+
+
+    private List<IBrowserFile> loadedFiles = new();
+    private long maxFileSize = 5000000;//max file size 5MB
+    private int maxAllowedFiles = 3;
+    private bool isLoading;
+    private string fileName = ""; // Replace with your desired folder path
+    private InputFileChangeEventArgs e;
+
+    private void UpdateInputFile(InputFileChangeEventArgs arg)
+    {
+        e = arg;
+    }
+
+    private async Task UploadToDatabase()
+    {
+        if (maxAllowedFiles < e.FileCount)
+        {
+
+            Logger.LogError("You can only upload 3 files at a time.");
+            return;
+        }
+
+        if (e.FileCount > 1)
+        {
+            loadedFiles = e.GetMultipleFiles(maxAllowedFiles).ToList();
+        }
+        else
+        {
+            loadedFiles.Add(e.File);
+        }
+
+        isLoading = true;
+
+        foreach (var file in loadedFiles)
+        {
+            try
+            {
+                var ms = new MemoryStream();
+                await file.OpenReadStream(maxFileSize).CopyToAsync(ms);
+
+                FolderDto folder = null;
+
+                folder = await FoS.GetRoot();
+
+
+
+
+
+                // FileEntry fileEntity = new FileEntry
+                // {
+                //     Name = file.Name,
+
+
+
+                //     // Folder = new Folder()
+                //     // {
+                //     //     Name="Root",
+                //     //     Author="System",
+                //     //     Description="",
+                //     //     UserRestrictions=EntityFrameWorkProject.Enum.UserRestrictions.ReadWrite,
+                //     //     Path="",
+                //     // },
+
+                //     CreatedAt = DateTime.Now,
+
+                // };
+                // var version = new FileVersion
+                //     {
+                //         Content = ms.ToArray()
+                //     };
+
+                // fileEntity.CurrentVersionId = version.Id;
+                //var fileEntity = await FiS.CreateAsync(fileName, ms.ToArray(), folder.Id, file.ContentType, "System");
+                var fileEntity = await Api.UploadAsync(ms, fileName, file.ContentType, folder.Id);
+                
+                
+                // 3. Queue the OCR job. This returns immediately.
+                await ocr.EnqueueAsync(new OcrJob(fileEntity.Id, ms.ToArray()));
+                //await ocr.ExecuteAsync1(fileEntity.Id, ms.ToArray());
+                var result = documentOcr.Extract(ms.ToArray());
+
+                Console.WriteLine($"Company:        {result.Company ?? "(not found)"}");
+                Console.WriteLine($"Invoice number: {result.InvoiceNumber ?? "(not found)"}");
+
+
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("File: {Filename} Error: {Error}",
+                e.File.Name, ex.Message, ex.InnerException);
+            }
+        }
+
+        
+
+        isLoading = false;
+        StateHasChanged();
+    }
+
+
+    
+
+    
+}

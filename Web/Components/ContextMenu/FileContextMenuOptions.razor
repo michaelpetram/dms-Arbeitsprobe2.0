@@ -1,0 +1,14 @@
+﻿@using Components.Pages.Shared
+@using global::Components.Pages.Shared
+
+<li @onclick="() => contextMenuController.Open()">Open</li>
+    <li @onclick="() => contextMenuController.Download()">Download</li>
+    <li @onclick="() => contextMenuController.ShowPreview()">Preview</li>
+    <li @onclick="() => contextMenuController.showPopup = true">Properties</li>
+    <li @onclick="() => contextMenuController.Delete()">Delete</li>
+
+@code {
+
+    FileContextMenuController contextMenuController = new FileContextMenuController();
+
+}

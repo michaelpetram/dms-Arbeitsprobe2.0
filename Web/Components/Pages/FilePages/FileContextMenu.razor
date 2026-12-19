@@ -1,0 +1,161 @@
+﻿@rendermode InteractiveServer
+@using Contracts.Entities
+@using Helper
+@using Web.Components.Pages.Shared
+@inject NavigationManager NavigationManager;
+@inject IJSRuntime js
+@inject GlobalEventHandler Event
+ 
+<ul style="display: none;" id="customMenu" class="context-menu">
+
+    <li @onclick="() => Open()">Open</li>
+    <li @onclick="() => Download()">Download</li>
+    <li @onclick="() => VersionUpload()">Version Upload</li>
+    <li @onclick="() => ShowVersionList()">Show VersionList</li>
+    <li @onclick="() => ShowPreview()">Preview</li>
+    <li @onclick="() => showPopup = true">Properties</li>
+    <li @onclick="() => Delete()">Delete</li>
+</ul>
+
+<Popup @bind-Visible="showPopup" Title="Properties">
+    <ChildContent>
+        <p>Name: </p>
+        <InputText @bind-Value="file.Name" />
+    </ChildContent>
+    <Footer>
+        <div class="container">
+
+            <button class="btn btn-primary" @onclick="() => SaveChanges()">Save</button>
+        </div>
+    </Footer>
+</Popup>
+
+<style>
+    .context-menu {
+        position: absolute;
+        background-color: white;
+        border: 1px solid #ccc;
+        list-style: none;
+        padding: 5px 0;
+        margin: 0;
+        width: 150px;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        z-index: 1000;
+    }
+
+        .context-menu li {
+            padding: 8px 12px;
+            cursor: pointer;
+        }
+
+            .context-menu li:hover {
+                background-color: #0078d7;
+                color: white;
+            }
+</style>
+
+<script>
+    // JavaScript for ContextMenu component
+    var contextArea = document.getElementById('contextArea');
+    var customMenu = document.getElementById('customMenu');
+    if (customMenu != null && contextArea != null) {
+        // Hide menu initially
+        customMenu!.style.display = 'none';
+        // Show custom menu on right-click
+        contextArea!.addEventListener('contextmenu', function (e) {
+            e.preventDefault(); // prevent default browser menu
+            // Position menu at mouse location
+            customMenu!.style.top = e.pageY + 'px';
+            customMenu!.style.left = e.pageX + 'px';
+            customMenu!.style.display = 'block';
+        });
+        // Hide menu on click anywhere else
+        document.addEventListener('click', function () {
+            customMenu!.style.display = 'none';
+        });
+    } 
+    
+</script>
+
+
+@code {
+    [Parameter]
+    public EventCallback<MouseEventArgs> OnClickCallback { get; set; }
+    public delegate void MyEventHandler();
+    public event MyEventHandler OnShowPreview;
+    public event MyEventHandler OnEdit;
+    public event MyEventHandler OnVersionUpload;
+    public event MyEventHandler OnDelete;
+    public bool showPopup = false;
+    public bool showPreview = false;
+    public FileEntryDto? file = null;
+    public byte[]? content = null;
+
+    private void ShowVersionList()
+    {
+        Event.HandleShowVersionList(file.Id);
+        showPopup = false;
+    }
+
+    private void ShowPreview() => OnShowPreview?.Invoke();
+
+    private void VersionUpload() => OnVersionUpload?.Invoke();
+
+    private void SaveChanges()
+    {
+        OnEdit?.Invoke();
+        showPopup = false;
+    }
+
+    private void DeleteFile()
+    {
+        OnDelete?.Invoke();
+        showPopup = false;
+    }
+
+    void Open()
+    {
+        // Implement the logic to open the selected file
+        Console.WriteLine("Open action triggered");
+        OpenDocument();
+    }
+    void EditAttributes()
+    {
+        // Implement the logic to edit the selected file
+        Console.WriteLine("Edit Attributes action triggered");
+    }
+
+    void Download()
+    {
+        // Implement the logic to download the selected file
+        Console.WriteLine("Download action triggered");
+        DownloadFileFromStream();
+    }
+    void Delete()
+    {
+        // Implement the logic to delete the selected file
+        Console.WriteLine("Delete action triggered");
+        DeleteFile();
+    }
+
+    private async Task DownloadFileFromStream()
+    {
+        if (file != null)
+        {
+            var fileContent = file.CurrentVersion.Content;
+            System.IO.File.WriteAllBytes($"C:\\myoffice\\Downloads\\{file.Id}.{file.Name}", fileContent);
+        }
+
+    }
+
+    private async Task OpenDocument()
+    {
+        DownloadFileFromStream();
+
+        
+        var url = $"myoffice://open?file=C:\\myoffice\\Downloads\\{file.Id}.{file.Name}";
+        NavigationManager.NavigateTo(url, forceLoad: true);
+        StateHasChanged();
+    }
+
+}

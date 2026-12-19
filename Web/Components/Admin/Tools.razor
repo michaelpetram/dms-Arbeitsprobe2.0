@@ -1,0 +1,49 @@
+﻿@page "/Admin/Tools"
+@using Contracts.Entities
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<ApplicationUser> UserManager
+@inject IUserStore<ApplicationUser> UserStore
+
+<h3>Tools</h3>
+
+<h1>Admin</h1>
+<AuthorizeView>
+    <button @onclick="@(() => LoadUsers())">Load Users</button>
+
+<table class="table">
+    <thead><tr><th>Name</th><th>Email</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var u in Users)
+        {
+            <tr>
+                <td>@u.UserName</td>
+                <td>@u.Email</td>
+                    <td>@u.PhoneNumber</td>
+                    <td>@u.SecurityStamp</td>
+                <td>
+                    <form method="post" asp-page-handler="Delete" asp-route-id="@u.Id">
+                        <button class="btn btn-danger btn-sm">Delete</button>
+                    </form>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+</AuthorizeView>
+@code {
+
+    List<ApplicationUser> Users = new List<ApplicationUser>();
+
+
+
+
+    async Task LoadUsers()
+    {
+        
+        StateHasChanged();
+    }
+   
+
+    
+}

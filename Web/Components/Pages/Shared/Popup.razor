@@ -1,0 +1,49 @@
+﻿@if (Visible)
+{
+    <div class="modal-backdrop-custom" @onclick="OnBackdropClick">
+        <div class="modal-dialog-custom" role="dialog" aria-modal="true"
+             aria-labelledby="modal-title" @onclick:stopPropagation="true">
+
+            <div class="modal-header-custom">
+                <h5 id="modal-title">@Title</h5>
+                <button type="button" class="modal-close" aria-label="Close"
+                        @onclick="CloseAsync">&times;</button>
+            </div>
+
+            <div class="modal-body-custom">
+                @ChildContent
+            </div>
+
+            @if (Footer is not null)
+            {
+                <div class="modal-footer-custom">
+                    @Footer
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public int FileId { get; set; }
+     [Parameter] public EventCallback<Guid> FileIdChanged { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public bool CloseOnBackdropClick { get; set; } = true;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+
+    private async Task CloseAsync()
+    {
+        Visible = false;
+        await VisibleChanged.InvokeAsync(false);
+    }
+
+    private async Task OnBackdropClick()
+    {
+        if (CloseOnBackdropClick) await CloseAsync();
+    }
+
+    
+}

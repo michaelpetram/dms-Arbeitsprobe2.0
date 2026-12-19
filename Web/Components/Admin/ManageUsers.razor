@@ -1,0 +1,450 @@
+@page "/admin/users"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Admin")]
+
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Contracts.Entities
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+
+@inject UserManager<ApplicationUser> UserManager
+@inject RoleManager<IdentityRole> RoleManager
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Manage users</PageTitle>
+
+<div class="user-admin">
+    <header class="page-head">
+        <div>
+            <h1>Users</h1>
+            <p class="muted">@total @(total == 1 ? "account" : "accounts")</p>
+        </div>
+        <button class="btn primary" @onclick="StartCreate">Add user</button>
+    </header>
+
+    @if (message is not null)
+    {
+        <div class="notice @(messageIsError ? "error" : "ok")" role="status">
+            <span>@message</span>
+            <button class="link" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
+        </div>
+    }
+
+    <div class="toolbar">
+        <input type="search" placeholder="Search by email" aria-label="Search users"
+               @bind="search" @bind:event="oninput" @bind:after="OnSearchChanged" />
+    </div>
+
+    @if (loading)
+    {
+        <p class="muted">Loading users…</p>
+    }
+    else if (rows.Count == 0)
+    {
+        <p class="empty">
+            @(string.IsNullOrWhiteSpace(search)
+                ? "No users yet. Add the first one."
+                : $"No users match “{search}”. Try a different email.")
+        </p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Email</th>
+                        <th>Roles</th>
+                        <th>Status</th>
+                        <th class="actions-col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows)
+                    {
+                        var isSelf = row.User.Id == currentUserId;
+                        var locked = IsLocked(row.User);
+                        <tr>
+                            <td>
+                                @row.User.Email
+                                @if (isSelf) { <span class="tag">You</span> }
+                            </td>
+                            <td>
+                                @if (row.Roles.Count == 0) { <span class="muted">None</span> }
+                                else { @foreach (var r in row.Roles) { <span class="tag role">@r</span> } }
+                            </td>
+                            <td>
+                                @if (locked) { <span class="status locked">Locked</span> }
+                                else { <span class="status active">Active</span> }
+                            </td>
+                            <td class="actions">
+                                <button class="btn small" @onclick="() => StartEdit(row)">Edit</button>
+                                <button class="btn small" @onclick="() => StartReset(row.User)">Reset password</button>
+                                <button class="btn small" disabled="@isSelf" @onclick="() => ToggleLockAsync(row.User)">
+                                    @(locked ? "Unlock" : "Lock")
+                                </button>
+                                <button class="btn small danger" disabled="@isSelf" @onclick="() => deleting = row.User">Delete</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <nav class="pager" aria-label="Pagination">
+            <button class="btn small" disabled="@(page <= 1)" @onclick="() => GoToAsync(page - 1)">Previous</button>
+            <span class="muted">@($"Page {page} of {pageCount}")</span>
+            <button class="btn small" disabled="@(page >= pageCount)" @onclick="() => GoToAsync(page + 1)">Next</button>
+        </nav>
+    }
+</div>
+
+@* ---------- Create / edit dialog ---------- *@
+@if (form is not null)
+{
+    <div class="overlay" @onclick="CloseForm">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="form-title" @onclick:stopPropagation="true">
+            <h2 id="form-title">@(isNew ? "Add user" : "Edit user")</h2>
+
+            <EditForm Model="form" OnValidSubmit="SaveAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <label>
+                    Email
+                    <InputText @bind-Value="form.Email" type="email" autocomplete="off" />
+                </label>
+
+                @if (isNew)
+                {
+                    <label>
+                        Temporary password
+                        <InputText @bind-Value="form.Password" type="password" autocomplete="new-password" />
+                    </label>
+                }
+
+                <fieldset>
+                    <legend>Roles</legend>
+                    @foreach (var role in allRoles)
+                    {
+                        var r = role;
+                        <label class="check">
+                            <input type="checkbox"
+                                   checked="@form.Roles.Contains(r)"
+                                   @onchange="e => ToggleRole(r, (bool)e.Value!)" />
+                            @r
+                        </label>
+                    }
+                </fieldset>
+
+                @if (formError is not null) { <p class="form-error">@formError</p> }
+
+                <div class="dialog-actions">
+                    <button type="button" class="btn" @onclick="CloseForm">Cancel</button>
+                    <button type="submit" class="btn primary" disabled="@busy">@(isNew ? "Create user" : "Save changes")</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@* ---------- Reset password dialog ---------- *@
+@if (resetting is not null)
+{
+    <div class="overlay" @onclick="() => resetting = null">
+        <div class="dialog" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+            <h2>Reset password</h2>
+            <p class="muted">Set a new password for @resetting.Email.</p>
+            <label>
+                New password
+                <input type="password" @bind="newPassword" autocomplete="new-password" />
+            </label>
+            @if (formError is not null) { <p class="form-error">@formError</p> }
+            <div class="dialog-actions">
+                <button class="btn" @onclick="() => resetting = null">Cancel</button>
+                <button class="btn primary" disabled="@busy" @onclick="ResetPasswordAsync">Reset password</button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- Delete confirmation ---------- *@
+@if (deleting is not null)
+{
+    <div class="overlay" @onclick="() => deleting = null">
+        <div class="dialog" role="alertdialog" aria-modal="true" @onclick:stopPropagation="true">
+            <h2>Delete this user?</h2>
+            <p>@deleting.Email will lose access immediately. This can’t be undone.</p>
+            <div class="dialog-actions">
+                <button class="btn" @onclick="() => deleting = null">Keep user</button>
+                <button class="btn danger" disabled="@busy" @onclick="DeleteAsync">Delete user</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private const int PageSize = 10;
+
+    private sealed record UserRow(ApplicationUser User, IList<string> Roles);
+
+    private sealed class UserForm
+    {
+        public string? Id { get; set; }
+
+        [Required(ErrorMessage = "Enter an email address.")]
+        [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+        public string Email { get; set; } = "";
+
+        public string? Password { get; set; }
+        public HashSet<string> Roles { get; set; } = new();
+    }
+
+    private List<UserRow> rows = new();
+    private List<string> allRoles = new();
+    private string search = "";
+    private int page = 1;
+    private int total;
+    private bool loading = true;
+    private bool busy;
+    private string? currentUserId;
+
+    private string? message;
+    private bool messageIsError;
+    private string? formError;
+
+    private UserForm? form;
+    private bool isNew;
+    private ApplicationUser? deleting;
+    private ApplicationUser? resetting;
+    private string newPassword = "";
+
+    private int pageCount => Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        allRoles = await RoleManager.Roles.OrderBy(r => r.Name).Select(r => r.Name!).ToListAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var query = UserManager.Users.AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim().ToUpperInvariant();
+            query = query.Where(u => u.NormalizedEmail!.Contains(s) || u.NormalizedUserName!.Contains(s));
+        }
+
+        total = await query.CountAsync();
+        if (page > pageCount) page = pageCount;
+
+        var users = await query
+            .OrderBy(u => u.Email)
+            .Skip((page - 1) * PageSize)
+            .Take(PageSize)
+            .ToListAsync();
+
+        // Sequential on purpose: Blazor Server shares one scoped DbContext per circuit.
+        var list = new List<UserRow>();
+        foreach (var u in users)
+            list.Add(new UserRow(u, await UserManager.GetRolesAsync(u)));
+
+        rows = list;
+        loading = false;
+    }
+
+    private async Task OnSearchChanged()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task GoToAsync(int newPage)
+    {
+        page = newPage;
+        await LoadAsync();
+    }
+
+    private static bool IsLocked(ApplicationUser u) => u.LockoutEnd is { } end && end > DateTimeOffset.UtcNow;
+
+    private void Notify(string text, bool error = false)
+    {
+        message = text;
+        messageIsError = error;
+    }
+
+    private static string Describe(IdentityResult result) =>
+        string.Join(" ", result.Errors.Select(e => e.Description));
+
+    // ---------- Create / edit ----------
+
+    private void StartCreate()
+    {
+        isNew = true;
+        formError = null;
+        form = new UserForm();
+    }
+
+    private void StartEdit(UserRow row)
+    {
+        isNew = false;
+        formError = null;
+        form = new UserForm
+        {
+            Id = row.User.Id,
+            Email = row.User.Email ?? "",
+            Roles = row.Roles.ToHashSet()
+        };
+    }
+
+    private void CloseForm() => form = null;
+
+    private void ToggleRole(string role, bool on)
+    {
+        if (form is null) return;
+        if (on) form.Roles.Add(role); else form.Roles.Remove(role);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (form is null) return;
+        busy = true;
+        formError = null;
+
+        try
+        {
+            if (isNew)
+            {
+                if (string.IsNullOrWhiteSpace(form.Password))
+                {
+                    formError = "Enter a temporary password.";
+                    return;
+                }
+
+                var user = new ApplicationUser { UserName = form.Email, Email = form.Email, EmailConfirmed = true };
+                var created = await UserManager.CreateAsync(user, form.Password);
+                if (!created.Succeeded) { formError = Describe(created); return; }
+
+                if (form.Roles.Count > 0)
+                    await UserManager.AddToRolesAsync(user, form.Roles);
+
+                Notify($"Created {user.Email}.");
+            }
+            else
+            {
+                var user = await UserManager.FindByIdAsync(form.Id!);
+                if (user is null) { formError = "This user no longer exists."; return; }
+
+                if (user.Id == currentUserId && !form.Roles.Contains("Admin"))
+                {
+                    formError = "You can’t remove your own Admin role.";
+                    return;
+                }
+
+                if (!string.Equals(user.Email, form.Email, StringComparison.OrdinalIgnoreCase))
+                {
+                    var e1 = await UserManager.SetEmailAsync(user, form.Email);
+                    if (!e1.Succeeded) { formError = Describe(e1); return; }
+                    var e2 = await UserManager.SetUserNameAsync(user, form.Email);
+                    if (!e2.Succeeded) { formError = Describe(e2); return; }
+                }
+
+                var current = await UserManager.GetRolesAsync(user);
+                var toAdd = form.Roles.Except(current).ToList();
+                var toRemove = current.Except(form.Roles).ToList();
+                if (toRemove.Count > 0) await UserManager.RemoveFromRolesAsync(user, toRemove);
+                if (toAdd.Count > 0) await UserManager.AddToRolesAsync(user, toAdd);
+
+                Notify($"Saved changes to {user.Email}.");
+            }
+
+            form = null;
+            await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    // ---------- Lock / unlock ----------
+
+    private async Task ToggleLockAsync(ApplicationUser user)
+    {
+        if (user.Id == currentUserId) return;
+
+        if (IsLocked(user))
+        {
+            await UserManager.SetLockoutEndDateAsync(user, null);
+            await UserManager.ResetAccessFailedCountAsync(user);
+            Notify($"Unlocked {user.Email}.");
+        }
+        else
+        {
+            await UserManager.SetLockoutEnabledAsync(user, true);
+            await UserManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
+            Notify($"Locked {user.Email}.");
+        }
+
+        await LoadAsync();
+    }
+
+    // ---------- Reset password ----------
+
+    private void StartReset(ApplicationUser user)
+    {
+        newPassword = "";
+        formError = null;
+        resetting = user;
+    }
+
+    private async Task ResetPasswordAsync()
+    {
+        if (resetting is null) return;
+        busy = true;
+        formError = null;
+
+        try
+        {
+            var token = await UserManager.GeneratePasswordResetTokenAsync(resetting);
+            var result = await UserManager.ResetPasswordAsync(resetting, token, newPassword);
+            if (!result.Succeeded) { formError = Describe(result); return; }
+
+            Notify($"Password reset for {resetting.Email}.");
+            resetting = null;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    // ---------- Delete ----------
+
+    private async Task DeleteAsync()
+    {
+        if (deleting is null || deleting.Id == currentUserId) { deleting = null; return; }
+        busy = true;
+
+        try
+        {
+            var email = deleting.Email;
+            var result = await UserManager.DeleteAsync(deleting);
+            Notify(result.Succeeded ? $"Deleted {email}." : Describe(result), !result.Succeeded);
+            deleting = null;
+            await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
